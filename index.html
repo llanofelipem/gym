@@ -94,6 +94,23 @@ function parse(text){return text.split('\n').map(l=>l.split('|').map(x=>x.trim()
   return {name:p[0],sets:Math.min(10,Math.max(1,parseInt(p[1])||3)),lo,hi:b||lo,rir:p[3]||'1-2',type:(p[4]||'C').toUpperCase()==='A'?'A':'C'};
 });}
 
+/* ---------- tipo de carga ---------- */
+const EQ={b:['Barra','Kg totales (incluida la barra)'],d:['Mancuernas','Kg por mancuerna'],m:['Máquina o polea','Kg en la máquina o polea'],c:['Peso corporal','Lastre extra en kg (0 = sin lastre)']};
+function equip(name){
+  if(S.equip&&EQ[S.equip[name]]) return S.equip[name];
+  const n=name.toLowerCase();
+  if(/elevación de piernas/.test(n)) return 'c';
+  if(/mancuerna|arnold|vuelos|martillo|curl inclinado|búlgara/.test(n)&&!/polea/.test(n)) return 'd';
+  if(/máquina|polea|jalón|camilla|gemelos|crunch|pec deck|apoyado|tríceps|prensa/.test(n)) return 'm';
+  return 'b';
+}
+const stepOf=x=>({b:2.5,d:x.type==='C'?2:1,m:2.5,c:2.5})[equip(x.name)];
+function setEquip(k){const n=S.session.ex[S.session.i].name;S.equip=Object.assign({},S.equip,{[n]:k});save();render();}
+function plates(name,w){
+  if(equip(name)!=='b'||/ez/i.test(name)||!w) return '';
+  return w<20?'La barra olímpica sola ya pesa 20 kg.':'Barra de 20 + '+fmt((w-20)/2)+' kg por lado';
+}
+
 /* ---------- progresión ---------- */
 const past=(day,name)=>S.history.filter(h=>h.day===day&&!h.deload).map(h=>({date:h.start,sets:(h.ex.find(e=>e.name===name)||{}).sets||[]})).filter(h=>h.sets.length);
 const score=sets=>Math.max(...sets.map(s=>s.w?s.w*(1+s.r/30):s.r)); // 1RM estimado (Epley)
@@ -101,7 +118,7 @@ function suggest(day,x){
   const h=past(day,x.name);
   if(!h.length) return {w:0,r:x.lo,txt:'Primera vez: elegí un peso con el que llegues a '+x.lo+'-'+x.hi+' reps.'};
   const last=h[h.length-1].sets, w=Math.max(...last.map(s=>s.w)), top=last.filter(s=>s.w===w);
-  const inc=x.type==='C'?2.5:Math.max(1,Math.round(w*.05*2)/2);
+  const inc=stepOf(x);
   if(h.length>=3){const [a,b,c]=h.slice(-3).map(e=>score(e.sets));
     if(b<a*.98&&c<b*.98) return {w:Math.round(w*.9*2)/2,r:x.lo,bad:true,txt:'Bajaste 2 veces seguidas: esta vez descargá (menos peso, 2 series, RIR 3-4). Revisá sueño y comida.'};}
   if(last.length>=x.sets&&top.length===last.length&&top.every(s=>s.r>=x.hi))
@@ -137,8 +154,8 @@ function logSet(){
 function finish(){
   const s=S.session, got=s.ex.filter(e=>e.done.length);
   const left=s.ex.reduce((a,e)=>a+Math.max(0,e.sets-e.done.length),0);
-  if(!got.length) return cancel();
-  if(left&&!confirm('Quedan '+left+' series. ¿Terminar igual?')) return;
+  if(!got.length){if(!confirm('No marcaste ninguna serie. ¿Contar el Día '+s.day+' como hecho igual?'))return;}
+  else if(left&&!confirm('Quedan '+left+' series. ¿Terminar igual?')) return;
   S.history.push({day:s.day,start:s.start,min:Math.round((Date.now()-s.start)/6e4),deload:s.deload,ex:got.map(e=>({name:e.name,sets:e.done}))});
   S.lastDay=s.day; if(s.deload) S.deloadFrom=Date.now();
   S.session=null; S.timer=null; view='home'; save(); release(); render();
@@ -200,20 +217,20 @@ function home(a,dock){
 function session(a,dock){
   const s=S.session; if(!s){view='home';return render();}
   const x=s.ex[s.i], d=draft(), g=suggest(s.day,x), h=past(s.day,x.name), prev=h[h.length-1];
-  const inc=x.type==='C'?2.5:1;
+  const inc=stepOf(x), eq=equip(x.name);
   a.innerHTML=`<div class="row"><button style="flex:0 0 80px" onclick="view='home';render()">Salir</button><div style="text-align:center">Día ${s.day}${s.deload?' · descarga':''}<div class="mut" id="elapsed"></div></div><button style="flex:0 0 100px" onclick="finish()">Terminar</button></div>
   <h2>${esc(x.name)}</h2><div class="mut">${x.sets} series × ${x.lo}-${x.hi} · ${x.rir==='F'?'al fallo':'RIR '+esc(x.rir)}</div>
   <div class="card ${g.bad?'warn':'hint'}">${g.txt}${prev?'<div class="mut">Última ('+date(prev.date)+'): '+prev.sets.map(t=>fmt(t.w)+'×'+t.r).join(', ')+'</div>':''}</div>
   <div class="card">${x.done.map((t,k)=>`<div class="set"><span>Serie ${k+1}: <b>${fmt(t.w)} kg × ${t.r}</b></span><button onclick="undo(${k})">Borrar</button></div>`).join('')}
-  <div class="mut">Kg (mancuernas: por mano)</div><div class="row"><button class="step" onclick="bump('w',-${inc})">−</button><input class="num" inputmode="decimal" value="${fmt(d.w)}" onfocus="this.select()" oninput="put('w',this.value)"><button class="step" onclick="bump('w',${inc})">+</button></div>
-  <div class="mut">Reps</div><div class="row"><button class="step" onclick="bump('r',-1)">−</button><input class="num" inputmode="numeric" value="${d.r}" onfocus="this.select()" oninput="put('r',this.value)"><button class="step" onclick="bump('r',1)">+</button></div></div>
+  <select aria-label="Tipo de carga" onchange="setEquip(this.value)">${Object.keys(EQ).map(k=>`<option value="${k}" ${k===eq?'selected':''}>${EQ[k][0]}</option>`).join('')}</select><div class="mut">${EQ[eq][1]}</div><div class="row"><button class="step" onclick="bump('w',-${inc})">−</button><input class="num" inputmode="decimal" value="${fmt(d.w)}" onfocus="this.select()" oninput="put('w',this.value)"><button class="step" onclick="bump('w',${inc})">+</button></div>
+  <div class="mut" id="plates">${plates(x.name,d.w)}</div><div class="mut">Reps</div><div class="row"><button class="step" onclick="bump('r',-1)">−</button><input class="num" inputmode="numeric" value="${d.r}" onfocus="this.select()" oninput="put('r',this.value)"><button class="step" onclick="bump('r',1)">+</button></div></div>
   <div class="chips">${s.ex.map((e,k)=>`<button class="${k===s.i?'on':''} ${e.done.length>=e.sets?'done':''}" onclick="S.session.i=${k};save();render()">${esc(e.name)}<br>${e.done.length}/${e.sets}</button>`).join('')}</div>
   <p><button onclick="cancel()">Descartar sesión</button></p>`;
   const all=s.ex.every(e=>e.done.length>=e.sets);
   dock.innerHTML=(S.timer?`<div id="clock"></div><div class="row" style="margin-bottom:8px"><button onclick="adjust(-15)">−15 s</button><button onclick="adjust(30)">+30 s</button><button onclick="skip()">Saltar</button>${S.cfg.shortcut?'<button onclick="shortcut()">Alarma iOS</button>':''}</div>`:'')+
   (all?'<button class="pri" onclick="finish()">Terminar entrenamiento</button>':`<button class="pri" onclick="logSet()">✓ Serie ${x.done.length+1} hecha</button>`);
 }
-function put(k,v){draft()[k]=k==='r'?Math.round(num(v)):num(v);save();}
+function put(k,v){draft()[k]=k==='r'?Math.round(num(v)):num(v);save();const x=S.session.ex[S.session.i];$('#plates').textContent=plates(x.name,x.draft.w);}
 function bump(k,n){const d=draft();d[k]=Math.max(0,Math.round((d[k]+n)*100)/100);save();render();}
 function undo(k){S.session.ex[S.session.i].done.splice(k,1);save();render();}
 
@@ -221,7 +238,7 @@ function undo(k){S.session.ex[S.session.i].done.splice(k,1);save();render();}
 function summary(){
   const lines=['CHECK-IN GYM '+new Date().toLocaleDateString('es-AR'),'Peso promedio semana: __ kg | Cintura: __ cm','Sueño: __ h | Pasos: __ | Molestias: __','Mi pregunta: __','','Semanas desde descarga: '+weeksSinceDeload(),''];
   S.routine.forEach((r,i)=>parse(r.text).forEach(x=>{const h=past(i+1,x.name).slice(-4);if(!h.length)return;
-    lines.push('D'+(i+1)+' '+x.name+' ['+x.sets+'x'+x.lo+'-'+x.hi+']: '+h.map(e=>new Date(e.date).toLocaleDateString('es-AR',{day:'numeric',month:'numeric'})+' '+e.sets.map(t=>fmt(t.w)+'x'+t.r).join(' ')).join(' | '));}));
+    lines.push('D'+(i+1)+' '+x.name+' ('+EQ[equip(x.name)][0]+') ['+x.sets+'x'+x.lo+'-'+x.hi+']: '+h.map(e=>new Date(e.date).toLocaleDateString('es-AR',{day:'numeric',month:'numeric'})+' '+e.sets.map(t=>fmt(t.w)+'x'+t.r).join(' ')).join(' | '));}));
   const h=S.history.slice(-12);
   if(h.length) lines.push('','Duración media: '+Math.round(h.reduce((t,e)=>t+e.min,0)/h.length)+' min (últimas '+h.length+' sesiones)');
   return lines.join('\n');
