@@ -145,11 +145,24 @@ function logSet(){
   audioUnlock();
   const s=S.session,x=s.ex[s.i],d=draft();
   if(!d.r) return alert('Cargá las repeticiones.');
-  x.done.push({w:d.w,r:d.r,t:Date.now()});
+  x.done.push({w:d.w,r:d.r,g:d.r,t:Date.now()});s.ask={i:s.i,k:x.done.length-1};
   const all=s.ex.every(e=>e.done.length>=e.sets);
   if(!all) rest(x.type==='C'?S.cfg.restC:S.cfg.restA);
-  if(x.done.length>=x.sets&&!all){const n=s.ex.findIndex((e,k)=>k>s.i&&e.done.length<e.sets);s.i=n>=0?n:s.ex.findIndex(e=>e.done.length<e.sets);}
   save(); render();
+}
+function answer(r){
+  const s=S.session,q=s.ask; if(!q) return;
+  const x=s.ex[q.i]; x.done[q.k].r=r; s.ask=null;
+  if(s.i===q.i&&x.done.length>=x.sets){let n=s.ex.findIndex((e,k)=>k>s.i&&e.done.length<e.sets);if(n<0)n=s.ex.findIndex(e=>e.done.length<e.sets);if(n>=0)s.i=n;}
+  save(); render();
+}
+function other(){const v=prompt('¿Cuántas repeticiones hiciste?');if(v!==null&&v.trim()!=='')answer(Math.round(num(v)));}
+function question(){
+  const s=S.session,q=s.ask,x=s.ex[q.i],g=x.done[q.k].g;
+  const less=[1,2,3,4].map(n=>g-n).filter(n=>n>0);
+  return `<div style="text-align:center;margin-bottom:8px">${esc(x.name)}, serie ${q.k+1}: ¿completaste las ${Number(g)} reps?</div>
+  <button class="pri" onclick="answer(${Number(g)})">Sí, hice ${Number(g)}</button>
+  <div class="mut" style="margin-top:8px">No, hice:</div><div class="row">${less.map(n=>`<button onclick="answer(${n})">${n}</button>`).join('')}<button onclick="other()">Otra</button></div>`;
 }
 function finish(){
   const s=S.session, got=s.ex.filter(e=>e.done.length);
@@ -221,24 +234,24 @@ function session(a,dock){
   a.innerHTML=`<div class="row"><button style="flex:0 0 80px" onclick="view='home';render()">Salir</button><div style="text-align:center">Día ${s.day}${s.deload?' · descarga':''}<div class="mut" id="elapsed"></div></div><button style="flex:0 0 100px" onclick="finish()">Terminar</button></div>
   <h2>${esc(x.name)}</h2><div class="mut">${x.sets} series × ${x.lo}-${x.hi} · ${x.rir==='F'?'al fallo':'RIR '+esc(x.rir)}</div>
   <div class="card ${g.bad?'warn':'hint'}">${g.txt}${prev?'<div class="mut">Última ('+date(prev.date)+'): '+prev.sets.map(t=>fmt(t.w)+'×'+t.r).join(', ')+'</div>':''}</div>
-  <div class="card">${x.done.map((t,k)=>`<div class="set"><span>Serie ${k+1}: <b>${fmt(t.w)} kg × ${t.r}</b></span><button onclick="undo(${k})">Borrar</button></div>`).join('')}
+  <div class="card">${x.done.map((t,k)=>`<div class="set"><span>Serie ${k+1}: <b>${fmt(t.w)} kg × ${t.r}</b>${t.g>t.r?' (de '+Number(t.g)+')':''}</span><button onclick="undo(${k})">Borrar</button></div>`).join('')}
   <select aria-label="Tipo de carga" onchange="setEquip(this.value)">${Object.keys(EQ).map(k=>`<option value="${k}" ${k===eq?'selected':''}>${EQ[k][0]}</option>`).join('')}</select><div class="mut">${EQ[eq][1]}</div><div class="row"><button class="step" onclick="bump('w',-${inc})">−</button><input class="num" inputmode="decimal" value="${fmt(d.w)}" onfocus="this.select()" oninput="put('w',this.value)"><button class="step" onclick="bump('w',${inc})">+</button></div>
-  <div class="mut" id="plates">${plates(x.name,d.w)}</div><div class="mut">Reps</div><div class="row"><button class="step" onclick="bump('r',-1)">−</button><input class="num" inputmode="numeric" value="${d.r}" onfocus="this.select()" oninput="put('r',this.value)"><button class="step" onclick="bump('r',1)">+</button></div></div>
+  <div class="mut" id="plates">${plates(x.name,d.w)}</div><div class="mut">Reps objetivo</div><div class="row"><button class="step" onclick="bump('r',-1)">−</button><input class="num" inputmode="numeric" value="${d.r}" onfocus="this.select()" oninput="put('r',this.value)"><button class="step" onclick="bump('r',1)">+</button></div></div>
   <div class="chips">${s.ex.map((e,k)=>`<button class="${k===s.i?'on':''} ${e.done.length>=e.sets?'done':''}" onclick="S.session.i=${k};save();render()">${esc(e.name)}<br>${e.done.length}/${e.sets}</button>`).join('')}</div>
   <p><button onclick="cancel()">Descartar sesión</button></p>`;
   const all=s.ex.every(e=>e.done.length>=e.sets);
   dock.innerHTML=(S.timer?`<div id="clock"></div><div class="row" style="margin-bottom:8px"><button onclick="adjust(-15)">−15 s</button><button onclick="adjust(30)">+30 s</button><button onclick="skip()">Saltar</button>${S.cfg.shortcut?'<button onclick="shortcut()">Alarma iOS</button>':''}</div>`:'')+
-  (all?'<button class="pri" onclick="finish()">Terminar entrenamiento</button>':`<button class="pri" onclick="logSet()">✓ Serie ${x.done.length+1} hecha</button>`);
+  (s.ask?question():all?'<button class="pri" onclick="finish()">Terminar entrenamiento</button>':`<button class="pri" onclick="logSet()">✓ Serie ${x.done.length+1} hecha</button>`);
 }
 function put(k,v){draft()[k]=k==='r'?Math.round(num(v)):num(v);save();const x=S.session.ex[S.session.i];$('#plates').textContent=plates(x.name,x.draft.w);}
 function bump(k,n){const d=draft();d[k]=Math.max(0,Math.round((d[k]+n)*100)/100);save();render();}
-function undo(k){S.session.ex[S.session.i].done.splice(k,1);save();render();}
+function undo(k){S.session.ask=null;S.session.ex[S.session.i].done.splice(k,1);save();render();}
 
 /* ---------- respaldo y check-in ---------- */
 function summary(){
   const lines=['CHECK-IN GYM '+new Date().toLocaleDateString('es-AR'),'Peso promedio semana: __ kg | Cintura: __ cm','Sueño: __ h | Pasos: __ | Molestias: __','Mi pregunta: __','','Semanas desde descarga: '+weeksSinceDeload(),''];
   S.routine.forEach((r,i)=>parse(r.text).forEach(x=>{const h=past(i+1,x.name).slice(-4);if(!h.length)return;
-    lines.push('D'+(i+1)+' '+x.name+' ('+EQ[equip(x.name)][0]+') ['+x.sets+'x'+x.lo+'-'+x.hi+']: '+h.map(e=>new Date(e.date).toLocaleDateString('es-AR',{day:'numeric',month:'numeric'})+' '+e.sets.map(t=>fmt(t.w)+'x'+t.r).join(' ')).join(' | '));}));
+    lines.push('D'+(i+1)+' '+x.name+' ('+EQ[equip(x.name)][0]+') ['+x.sets+'x'+x.lo+'-'+x.hi+']: '+h.map(e=>new Date(e.date).toLocaleDateString('es-AR',{day:'numeric',month:'numeric'})+' '+e.sets.map(t=>fmt(t.w)+'x'+t.r+(t.g>t.r?'(de '+Number(t.g)+')':'')).join(' ')).join(' | '));}));
   const h=S.history.slice(-12);
   if(h.length) lines.push('','Duración media: '+Math.round(h.reduce((t,e)=>t+e.min,0)/h.length)+' min (últimas '+h.length+' sesiones)');
   return lines.join('\n');
