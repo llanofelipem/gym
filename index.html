@@ -160,7 +160,7 @@ function skip(){S.timer=null;save();render();}
 function shortcut(){const sec=S.timer?Math.max(1,Math.round((S.timer.end-Date.now())/1000)):S.cfg.restC;location.href='shortcuts://run-shortcut?name=Descanso&input=text&text='+sec;}
 async function wake(){try{if(navigator.wakeLock&&S.session) lock=await navigator.wakeLock.request('screen')}catch(e){}}
 function release(){try{lock&&lock.release()}catch(e){}lock=null;}
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){wake();tick();}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(autoClose()||view==='home')render();wake();tick();}});
 function tick(){
   const el=$('#elapsed'); if(el&&S.session) el.textContent=mmss(Math.floor((Date.now()-S.session.start)/1000));
   const c=$('#clock'); if(!c||!S.timer) return;
@@ -176,6 +176,15 @@ function render(){
   if(broken){a.innerHTML='<div class="card warn">No pude leer los datos guardados. No toqué nada: cerrá la app y probá de nuevo, o copiá esto para respaldar:<textarea>'+esc(localStorage.getItem(KEY))+'</textarea></div>';return;}
   ({home,session,data,edit}[view])(a,dock); tick();
 }
+const daySelect=label=>`<label class="mut">${label}<select onchange="S.lastDay=+this.value;save();render()"><option value="0">Ninguno</option>${S.routine.map((r,i)=>`<option value="${i+1}" ${S.lastDay===i+1?'selected':''}>Día ${i+1} · ${esc(r.name)}</option>`).join('')}</select></label>`;
+function autoClose(){
+  const s=S.session;if(!s)return false;
+  const end=Math.max(s.start,...s.ex.flatMap(e=>e.done.map(t=>t.t)));
+  if(Date.now()-end<4*36e5)return false;
+  const got=s.ex.filter(e=>e.done.length);
+  if(got.length){S.history.push({day:s.day,start:s.start,min:Math.round((end-s.start)/6e4),deload:s.deload,ex:got.map(e=>({name:e.name,sets:e.done}))});S.lastDay=s.day;if(s.deload)S.deloadFrom=end;}
+  S.session=null;S.timer=null;view='home';save();return true;
+}
 function home(a,dock){
   const d=nextDay(), day=S.routine[d-1], last=S.history[S.history.length-1], wk=weeksSinceDeload();
   a.innerHTML=`<div class="mut">${date(Date.now())}</div><h1>Hoy: Día ${d} · ${esc(day.name)}</h1>
@@ -183,8 +192,7 @@ function home(a,dock){
   ${S.session?'<div class="card hint">Tenés una sesión abierta del Día '+S.session.day+'.</div>':''}
   ${wk>=6?'<div class="card warn">Llevás '+wk+' semanas sin descarga. Considerá activarla.</div>':''}
   <div class="card">${parse(day.text).map(x=>`<div class="set"><span>${esc(x.name)}</span><span class="mut">${x.sets}×${x.lo}-${x.hi}</span></div>`).join('')}</div>
-  <label class="mut">Último día que hiciste (para corregir)<select onchange="S.lastDay=+this.value;save();render()">
-  <option value="0">Ninguno</option>${S.routine.map((r,i)=>`<option value="${i+1}" ${S.lastDay===i+1?'selected':''}>Día ${i+1} · ${esc(r.name)}</option>`).join('')}</select></label>
+  ${!S.lastDay&&!S.history.length?daySelect('Primera vez: ¿cuál fue el último día que hiciste?'):''}
   <div class="row" style="margin-top:10px"><button onclick="view='data';render()">Datos y ajustes</button><button onclick="view='edit';render()">Editar rutina</button></div>`;
   dock.innerHTML=S.session?`<button class="pri" onclick="audioUnlock();view='session';wake();render()">Retomar sesión</button>`:
   `<label class="row mut" style="margin-bottom:8px"><input type="checkbox" id="dl" style="flex:0 0 24px;height:24px"><span>Semana de descarga (mitad de series)</span></label><button class="pri" onclick="start(${d},$('#dl').checked)">Entrando al gimnasio</button>`;
@@ -243,6 +251,7 @@ function data(a){
   <textarea id="out" placeholder="Pegá acá un JSON para importarlo"></textarea>
   <p class="row"><button onclick="restore($('#out').value)">Importar texto</button><button onclick="$('#f').click()">Importar archivo</button></p>
   <input type="file" id="f" accept=".json,application/json,text/plain" hidden onchange="this.files[0]&&this.files[0].text().then(restore)"></div>
+  <h2>Corregir el día</h2><div class="card">${daySelect('Último día completado')}</div>
   <h2>Descansos (segundos)</h2><div class="card">
   <label>Compuestos<input inputmode="numeric" value="${Number(c.restC)}" onchange="S.cfg.restC=Math.round(num(this.value))||180;save()"></label>
   <label>Aislados<input inputmode="numeric" value="${Number(c.restA)}" onchange="S.cfg.restA=Math.round(num(this.value))||120;save()"></label>
@@ -257,6 +266,7 @@ function edit(a){
 }
 if(navigator.storage&&navigator.storage.persist) navigator.storage.persist();
 if('serviceWorker' in navigator&&location.protocol==='https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
+autoClose();
 if(S.session){view='session';wake();}
 render();
 </script>
